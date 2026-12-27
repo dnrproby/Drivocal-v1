@@ -1,0 +1,41 @@
+name: Build Drivocal v1
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, name: Windows }
+          - { os: macos-15, name: macOS }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probar el motor DSP
+        shell: bash
+        run: |
+          cmake -S tests -B build-tests
+          cmake --build build-tests --config Release
+          ctest --test-dir build-tests -C Release --output-on-failure
+      - name: Configurar (descarga JUCE 8)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Compilar
+        run: cmake --build build --config Release --target Drivocal_VST3 --parallel 4
+      - name: Empaquetar
+        shell: bash
+        run: |
+          cd build/Drivocal_artefacts/Release/VST3
+          test -d Drivocal_v1.vst3
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            codesign --force --deep --sign - Drivocal_v1.vst3
+            ditto -c -k --keepParent Drivocal_v1.vst3 "$GITHUB_WORKSPACE/Drivocal_v1-macOS.zip"
+          else
+            7z a "$GITHUB_WORKSPACE/Drivocal_v1-Windows.zip" Drivocal_v1.vst3
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Drivocal_v1-${{ matrix.name }}
+          path: Drivocal_v1-${{ matrix.name }}.zip
+          if-no-files-found: error
